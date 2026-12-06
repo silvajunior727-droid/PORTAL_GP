@@ -8523,7 +8523,60 @@ function saveAttend() {
 
 
 
+// =====================================================================
+// 3. FUNÇÃO PARA APAGAR EM DEFINITIVO A DATA DO BANCO DE DADOS
+// =====================================================================
+function limparChamadaDia() {
+    const dateInput = document.getElementById('date-attend');
+    if (!dateInput || !dateInput.value) {
+        alert("Selecione uma data para apagar!");
+        return;
+    }
 
+    const d = dateInput.value;
+    const objData = d.split('-');
+    const dataFormatada = (objData.length === 3) ? (objData[2] + '/' + objData[1] + '/' + objData[0]) : d;
+
+    if (typeof masterData === 'undefined' || typeof currentClassContext === 'undefined' || !masterData[currentClassContext]) {
+        alert("Nenhuma turma selecionada.");
+        return;
+    }
+
+    // Verifica se realmente existe algum registro gravado nessa data
+    const temRegistro = masterData[currentClassContext].some(std => std.diary && std.diary[d]);
+    if (!temRegistro) {
+        alert("ℹ️ Não há nenhum registro salvo para o dia " + dataFormatada + " nesta turma.");
+        return;
+    }
+
+    if (!confirm("⚠️ ATENÇÃO: EXCLUSÃO DEFINITIVA!\n\nVocê tem certeza que deseja APAGAR EM DEFINITIVO todos os registros de chamada da turma " + currentClassContext + " na data " + dataFormatada + "?\n\nEsta ação removerá a data do banco de dados.")) {
+        return;
+    }
+
+    // Remove a chave da data (d) de dentro do diary de cada aluno da turma
+    masterData[currentClassContext].forEach(std => {
+        if (std.diary && std.diary[d]) {
+            delete std.diary[d];
+        }
+    });
+
+    // Persiste a exclusão no Firebase
+    if (typeof saveSystem === 'function') {
+        saveSystem();
+    }
+
+    // Registra no log (se a função existir)
+    if (typeof registrarLog === 'function') {
+        registrarLog("EXCLUSÃO DE CHAMADA", "Apagou em definitivo a chamada da turma " + currentClassContext + " na data " + dataFormatada + ".");
+    }
+
+    // Atualiza a tela imediatamente
+    if (typeof renderAttend === 'function') {
+        renderAttend();
+    }
+
+    alert("🗑️ Data " + dataFormatada + " removida em definitivo do banco de dados!");
+}
 
 
 
