@@ -7579,10 +7579,10 @@ function openClass(className) {
         <!-- Alterado o align-items para flex-end para alinhar a base de todos -->
         <div class="form-group" style="background: #e3f2fd; padding: 15px; border-radius: 8px; margin-bottom: 15px; border: 1px solid #90caf9; display: flex; gap: 15px; align-items: flex-end;">
             
-            <!-- 🔥 NOVO: CAMPINHO DE DATA DE REFERÊNCIA -->
+<!-- 🔥 CAMPINHO DE DATA DE REFERÊNCIA (PREENCHIDO COM A DATA DO DIA) -->
             <div style="flex: 1;">
                 <label style="color: #1565c0; font-weight: bold; display: block; margin-bottom: 6px; font-size: 13px;">DATA DE REFERÊNCIA</label>
-                <input type="date" id="date-attend" value="" class="input-admin" style="width: 100%; height: 42px; padding: 0 10px; border: 1px solid #1565c0; border-radius: 5px; font-weight: bold; background: #fff; box-sizing: border-box;" onchange="atualizarBimestreDaChamada(this.value); renderAttend();">
+                <input type="date" id="date-attend" value="${new Date(Date.now() - new Date().getTimezoneOffset() * 60000).toISOString().split('T')[0]}" class="input-admin" style="width: 100%; height: 42px; padding: 0 10px; border: 1px solid #1565c0; border-radius: 5px; font-weight: bold; background: #fff; box-sizing: border-box;" onchange="atualizarBimestreDaChamada(this.value); renderAttend();">
             </div>
 
             <div style="flex: 1;">
@@ -8269,12 +8269,6 @@ window.selecionarLoteMaterias = function(tipo) {
 
     renderAttend();
 };
-
-
-
-
-
-
 
 
 
@@ -14196,221 +14190,6 @@ window.excluirExcecao = function(chave) {
 
 
 
-// =====================================================================
-// FUNÇÃO PARA APAGAR A CHAMADA DE UM DIA (LIMPA DIÁRIO, BOLETIM E BANCO)
-// =====================================================================
-window.limparChamadaDia = function() {
-    const dateInput = document.getElementById('date-attend');
-    
-    // 1. Verifica se tem uma data selecionada
-    if (!dateInput || !dateInput.value) { 
-        alert("Selecione uma data para apagar a chamada!"); 
-        return; 
-    }
-
-    const d = dateInput.value;
-    const objData = d.split('-');
-    const dataFormatada = (objData.length === 3) ? (objData[2] + '/' + objData[1] + '/' + objData[0]) : d; 
-
-    // 2. Confirmação por segurança
-    if (!confirm(`⚠️ ATENÇÃO!\n\nTem certeza que deseja APAGAR COMPLETAMENTE a chamada do dia ${dataFormatada}?\n\nA coluna ficará 'em branco' no Diário e removerá as faltas do Boletim.`)) {
-        return;
-    }
-
-    const alunos = (typeof masterData !== 'undefined' && typeof currentClassContext !== 'undefined' && masterData[currentClassContext]) ? masterData[currentClassContext] : [];
-    let alterouAlgo = false;
-
-    // 3. Marca o dia como excluído para o saveSystem() removê-lo também no Firestore
-    alunos.forEach(std => {
-        if (std.diary && std.diary[d] !== undefined) {
-            std.diary[d] = "__EXCLUIDO__";
-            alterouAlgo = true;
-        }
-    });
-
-    // 4. Salva a exclusão definitiva na nuvem e limpa a marcação no localStorage
-    if (typeof saveSystem === 'function') {
-        saveSystem();
-    }
-
-    // 4.1. Garante a remoção na memória local caso saveSystem não exista
-    alunos.forEach(std => {
-        if (std.diary && std.diary[d] === "__EXCLUIDO__") {
-            delete std.diary[d];
-        }
-    });
-
-    // 5. Atualiza o visual da tela de Chamada (efeito fantasma para indicar "em branco")
-    document.querySelectorAll('.inp-att-chk').forEach(chk => {
-        chk.checked = false;
-        chk.style.opacity = '0.3';
-    });
-    
-    document.querySelectorAll('.inp-att-j').forEach(sel => {
-        sel.value = '';
-    });
-
-    // 6. Atualiza imediatamente as telas de Boletim, Diário e Preliminar
-    if (typeof renderGrades === 'function') renderGrades();
-    if (typeof renderPrelim === 'function') renderPrelim();
-    if (typeof renderDiary === 'function') renderDiary();
-
-    // 7. Registra no Log
-    try {
-        if (typeof registrarLog === 'function') {
-            registrarLog("CHAMADA APAGADA", `Apagou a chamada da turma ${currentClassContext} no dia ${dataFormatada}.`);
-        }
-    } catch(e) {}
-
-    if (alterouAlgo) {
-        alert(`✅ Chamada do dia ${dataFormatada} apagada definitivamente!\n\n⚠️ NÃO CLIQUE em "Salvar Chamada" agora, senão o sistema gravará todos como presentes novamente.`);
-    } else {
-        alert(`✅ O dia ${dataFormatada} já estava em branco no sistema.`);
-    }
-};
-
-
-// =====================================================================
-// FUNÇÃO DE SALVAR CHAMADA COM SINCRONIA PERFEITA FALTAS <-> DIÁRIO
-// =====================================================================
-function saveAttend() {
-    const dateInput = document.getElementById('date-attend');
-    if (!dateInput || !dateInput.value) { 
-        alert("Selecione uma data!"); 
-        return; 
-    }
-    
-    const d = dateInput.value;
-    const objData = d.split('-');
-    const dataFormatada = (objData.length === 3) ? (objData[2] + '/' + objData[1] + '/' + objData[0]) : d;
-
-    const chksMat = document.querySelectorAll('.chk-materia:checked');
-    if (chksMat.length === 0) {
-        alert('Por favor, selecione ao menos uma matéria!');
-        return;
-    }
-
-    let materiasSelecionadas = [];
-    let nomesParaExibicao = [];
-    let temIngles = false;
-    let temEdFisica = false;
-
-    chksMat.forEach(chk => {
-        let v = chk.value.toLowerCase().trim();
-        let nomeLabel = chk.parentNode ? chk.parentNode.textContent.trim() : "";
-        
-        let ehIngles = (v === 'ingles' || v === 'inglês');
-        let ehEdFisica = (v === 'edfisica' || v === 'ed_fisica' || v === 'educação física' || v === 'ed. fisica' || v === 'educacao fisica');
-
-        if (v !== "todas") {
-            if (ehIngles) {
-                temIngles = true;
-                materiasSelecionadas.push("ingles");
-            } else if (ehEdFisica) {
-                temEdFisica = true;
-                materiasSelecionadas.push("edfisica");
-            } else {
-                materiasSelecionadas.push(v);
-            }
-            nomesParaExibicao.push(nomeLabel || v);
-        }
-    });
-
-    let textoMaterias = nomesParaExibicao.length > 0 ? nomesParaExibicao.join(', ') : "TODAS AS MATÉRIAS";
-
-    let msgConfirmacao = "";
-    if (temIngles || temEdFisica) {
-        let especialidades = [];
-        if (temIngles) especialidades.push("INGLÊS");
-        if (temEdFisica) especialidades.push("ED. FÍSICA");
-        msgConfirmacao = "⚠️ ATENÇÃO: MATÉRIAS DE ESPECIALISTAS!\n\nVocê incluiu as disciplinas de " + especialidades.join(" e ") + ".\nPara não haver conflito com o registro dos professores especialistas, confirme com atenção.\n\nVocê REALMENTE deseja salvar a chamada de:\n👉 " + textoMaterias + "\n\nPara o dia " + dataFormatada + "?";
-    } else {
-        msgConfirmacao = "Confirma o salvamento da chamada de:\n👉 " + textoMaterias + "\n\nPara o dia " + dataFormatada + "?";
-    }
-
-    if (!confirm(msgConfirmacao)) return; 
-
-    let chamadaJaExiste = false;
-    const alunos = (typeof masterData !== 'undefined' && typeof currentClassContext !== 'undefined' && masterData[currentClassContext]) ? masterData[currentClassContext] : [];
-    
-    // Verifica se já existia registro
-    if (alunos.length > 0 && alunos[0].diary && alunos[0].diary[d]) {
-        materiasSelecionadas.forEach(mat => {
-            const nomeCampoBanco = (mat === "ingles") ? "faltasingles" : (mat === "edfisica" ? "faltasedfisica" : "faltas_" + mat);
-            if (alunos[0].diary[d][nomeCampoBanco] !== undefined) chamadaJaExiste = true;
-        });
-    }
-
-    if (chamadaJaExiste) {
-        if (!confirm("⚠️ ATENÇÃO!\n\nJá existe uma chamada registrada para o dia " + dataFormatada + " nas matérias selecionadas.\n\nVocê deseja SOBRESCREVER os dados anteriores?")) {
-            return;
-        }
-    }
-
-   const chks = document.querySelectorAll('.inp-att-chk');
-    const justs = document.querySelectorAll('.inp-att-j');
-
-    alunos.forEach((std, i) => {
-        if (!std.diary) std.diary = {};
-        if (!std.diary[d]) std.diary[d] = { faltas: 0, just: '' };
-
-        let isPresent = chks[i].checked;
-        let justVal = justs[i].value;
-
-        // 👇 AQUI ESTÁ O SEGREDO QUE FALTAVA PARA O DIÁRIO! 👇
-        // Isso garante que a grade visual do diário receba 'F' ou 'C'
-        std.diary[d].faltas = isPresent ? 0 : 1;
-
-// 🟢 A MÁGICA DA SINCRONIA BLINDADA (Boletim):
-        // Varre TODAS as matérias que existem na tela para evitar que o Boletim herde a falta geral
-        const todosChksMat = document.querySelectorAll('.chk-materia');
-        
-        todosChksMat.forEach(chk => {
-            let v = chk.value.toLowerCase().trim();
-            if (v !== "todas") {
-                let ehIngles = (v === 'ingles' || v === 'inglês');
-                let ehEdFisica = (v === 'edfisica' || v === 'ed_fisica' || v === 'educação física' || v === 'ed. fisica' || v === 'educacao fisica');
-                
-                const nomeCampoBanco = ehIngles ? "faltasingles" : (ehEdFisica ? "faltasedfisica" : "faltas_" + v);
-                
-                if (chk.checked) {
-                    // A matéria que você SELECIONOU (ex: Inglês) recebe a Falta (1) ou Presença (0)
-                    std.diary[d][nomeCampoBanco] = isPresent ? 0 : 1;
-                } else {
-                    // As matérias NÃO SELECIONADAS recebem explicitamente 0 (Presença) 
-                    // Isso blinda o Boletim, impedindo que ele espalhe a falta!
-                    if (std.diary[d][nomeCampoBanco] === undefined) {
-                        std.diary[d][nomeCampoBanco] = 0;
-                    }
-                }
-            }
-        });
-
-        // Salva a justificativa (Ex: Atestado)
-        std.diary[d].just = justVal;
-    });
-
-    // Salva Tudo no Firebase/Local!
-    saveSystem();
-
-
-
-
-
-    // Registra no Log
-    try {
-        if (typeof registrarLog === 'function') {
-            registrarLog("CHAMADA REALIZADA", `Registrou presença da turma ${currentClassContext} no dia ${dataFormatada} (${textoMaterias}).`);
-        }
-    } catch(e) {}
-
-    alert("✅ Chamada salva e sincronizada perfeitamente com o Diário e Boletim!");
-    
-    if (typeof renderGrades === 'function') renderGrades();
-    if (typeof renderPrelim === 'function') renderPrelim();
-}
-
-
 
 // =====================================================================
 // FUNÇÃO PARA APAGAR A CHAMADA DE UM DIA (LIMPA DIÁRIO, BOLETIM E BANCO)
@@ -14436,11 +14215,9 @@ window.limparChamadaDia = function() {
     const alunos = (typeof masterData !== 'undefined' && typeof currentClassContext !== 'undefined' && masterData[currentClassContext]) ? masterData[currentClassContext] : [];
     let alterouAlgo = false;
 
-    // 3. Remove o registro da memória E força null para o Firebase apagar no banco
+    // 3. Remove o registro da memória
     alunos.forEach(std => {
         if (std.diary && std.diary[d] !== undefined) {
-            // Marca como null primeiro caso o saveSystem use merge/update no Firebase
-            std.diary[d] = null; 
             delete std.diary[d];
             alterouAlgo = true;
         }
@@ -14544,7 +14321,7 @@ function saveAttend() {
     let chamadaJaExiste = false;
     const alunos = (typeof masterData !== 'undefined' && typeof currentClassContext !== 'undefined' && masterData[currentClassContext]) ? masterData[currentClassContext] : [];
     
-    // Verifica se já existia registro válido (ignora null)
+    // Verifica se já existia registro válido
     if (alunos.length > 0 && alunos[0].diary && alunos[0].diary[d]) {
         materiasSelecionadas.forEach(mat => {
             const nomeCampoBanco = (mat === "ingles") ? "faltasingles" : (mat === "edfisica" ? "faltasedfisica" : "faltas_" + mat);
@@ -14563,7 +14340,7 @@ function saveAttend() {
 
     alunos.forEach((std, i) => {
         if (!std.diary) std.diary = {};
-        if (!std.diary[d]) std.diary[d] = { faltas: 0, just: '' };
+        if (!std.diary[d]) std.diary[d] = { faltas: 0, just: '' };            
 
         // Restaura a opacidade normal ao salvar
         chks[i].style.opacity = '1';
@@ -14610,6 +14387,7 @@ function saveAttend() {
     if (typeof renderPrelim === 'function') renderPrelim();
     if (typeof renderDiary === 'function') renderDiary();
 }
+
 
 
 // =====================================================================
