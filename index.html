@@ -14215,18 +14215,25 @@ window.limparChamadaDia = function() {
     const alunos = (typeof masterData !== 'undefined' && typeof currentClassContext !== 'undefined' && masterData[currentClassContext]) ? masterData[currentClassContext] : [];
     let alterouAlgo = false;
 
-    // 3. Remove o registro da memória
+    // 3. Marca o dia como "__EXCLUIDO__" para o saveSystem() removê-lo também da nuvem
     alunos.forEach(std => {
         if (std.diary && std.diary[d] !== undefined) {
-            delete std.diary[d];
+            std.diary[d] = "__EXCLUIDO__";
             alterouAlgo = true;
         }
     });
 
-    // 4. Salva a exclusão definitiva no sistema / banco de dados
+    // 4. Salva a exclusão definitiva na nuvem e limpa a marcação no localStorage
     if (typeof saveSystem === 'function') {
         saveSystem();
     }
+
+    // 4.1. Garante a remoção na memória local caso saveSystem não exista
+    alunos.forEach(std => {
+        if (std.diary && std.diary[d] === "__EXCLUIDO__") {
+            delete std.diary[d];
+        }
+    });
 
     // 5. Atualiza o visual da tela de Chamada (efeito fantasma para indicar "em branco")
     document.querySelectorAll('.inp-att-chk').forEach(chk => {
@@ -14256,6 +14263,7 @@ window.limparChamadaDia = function() {
         alert(`✅ O dia ${dataFormatada} já estava em branco no sistema.`);
     }
 };
+
 
 
 // =====================================================================
@@ -14369,7 +14377,7 @@ function saveAttend() {
             }
         });
 
-        std.diary[d].just = justVal;
+        std.diary[d].just = justVal;            
     });
 
     // Salva Tudo no Firebase/Local
