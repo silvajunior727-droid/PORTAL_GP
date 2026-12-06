@@ -7,7 +7,7 @@
     <title>Portal de Gestão - Colégio GP</title>
 
     <!-- 2. BIBLIOTECAS EXTERNAS -->
-    <script src="https://cdnjs.cloudflare.com/ajax/libs/html2pdf.js/0.10.1/html2pdf.bundle.min.js"></script>         
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/html2pdf.js/0.10.1/html2pdf.bundle.min.js"></script>          
     <script src="https://www.gstatic.com/firebasejs/9.6.1/firebase-app-compat.js"></script>
     <script src="https://www.gstatic.com/firebasejs/9.6.1/firebase-firestore-compat.js"></script>
 
@@ -2235,15 +2235,11 @@ window.onload = function() {
 
 
 function saveSystem() {
-    // 1. Salva no computador local
-    localStorage.setItem('gp_v9_data', JSON.stringify(masterData));
-    localStorage.setItem('gp_v9_media', JSON.stringify(mediaConfig));
-    localStorage.setItem('gp_v9_config', JSON.stringify(config));
-
-    // 2. ☁️ TRANSAÇÃO SEGURA NA NUVEM
+    // 1. ☁️ TRANSAÇÃO SEGURA NA NUVEM
     if (typeof db !== 'undefined' && typeof currentClassContext !== 'undefined' && currentClassContext) {
         
         const docRef = db.collection('classes').doc(currentClassContext);
+        // Captura os dados locais preservando "__EXCLUIDO__" antes da limpeza local
         const dadosLocais = JSON.parse(JSON.stringify(masterData[currentClassContext]));
 
         // Vacina contra a pegadinha do Firebase (lida com Arrays e Objetos)
@@ -2260,6 +2256,17 @@ function saveSystem() {
         db.runTransaction((transaction) => {
             return transaction.get(docRef).then((sfDoc) => {
                 if (!sfDoc.exists) {
+                    // Limpa marcas temporárias antes de criar o documento inicial
+                    dadosLocais.forEach(al => {
+                        if (al.diary) {
+                            Object.keys(al.diary).forEach(k => {
+                                if (al.diary[k] === "__EXCLUIDO__" || al.diary[k] === null) {
+                                    delete al.diary[k];
+                                }
+                            });
+                        }
+                    });
+
                     transaction.set(docRef, { 
                         masterDataTurma: dadosLocais,
                         semanarioConteudo: window.memoriaSemanario ? JSON.parse(JSON.stringify(window.memoriaSemanario)) : []
@@ -2267,11 +2274,7 @@ function saveSystem() {
                 } else {
                     console.log("🔄 Iniciando mesclagem inteligente...");
 
-                    
-
-
-
-// === 1. MESCLANDO O SEMANÁRIO (ATUALIZADO PARA OBJETOS) ===
+                    // === 1. MESCLANDO O SEMANÁRIO (ATUALIZADO PARA OBJETOS) ===
                     let semanarioNuvem = sfDoc.data().semanarioConteudo || [];
                     
                     let semanarioLocal = window.memoriaSemanario || [];
@@ -2279,7 +2282,6 @@ function saveSystem() {
                         semanarioLocal = dadosLocais[0].semanarioConteudo;
                     }
 
-                    // Criamos um mapa para mesclar os objetos usando a data e a matéria como chave única
                     let mapaSemanario = new Map();
 
                     // 1. Guarda tudo que veio da Nuvem
@@ -2297,7 +2299,6 @@ function saveSystem() {
                             let itemNuvem = mapaSemanario.get(chave);
 
                             if (itemNuvem && itemNuvem.conteudo !== item.conteudo) {
-                                // Se já existir na nuvem e o texto for diferente, junta os dois para não perder nada
                                 if (!itemNuvem.conteudo.includes(item.conteudo) && !item.conteudo.includes(itemNuvem.conteudo)) {
                                     item.conteudo = itemNuvem.conteudo + "\n\n--- [Adicionado também] ---\n\n" + item.conteudo;
                                     console.log(`🔀 Conflito resolvido na data ${item.data}! Textos unidos.`);
@@ -2307,7 +2308,6 @@ function saveSystem() {
                         }
                     });
 
-                    // Converte o mapa de volta para um Array
                     let semanarioMesclado = Array.from(mapaSemanario.values());
 
                     // === 2. MESCLANDO OS ALUNOS ===
@@ -2316,6 +2316,14 @@ function saveSystem() {
                         let alunoNuvem = dadosNuvem[index] || {};
                         
                         let diarioMesclado = { ...alunoNuvem.diary, ...alunoLocal.diary };
+
+                        // Remove definitivamente os dias marcados como excluídos
+                        Object.keys(diarioMesclado).forEach(dataKey => {
+                            if (diarioMesclado[dataKey] === "__EXCLUIDO__" || diarioMesclado[dataKey] === null) {
+                                delete diarioMesclado[dataKey];
+                            }
+                        });
+
                         let prelimMesclado = { ...alunoNuvem.preliminary, ...alunoLocal.preliminary };
                         let recupMesclada = { ...alunoNuvem.recup, ...alunoLocal.recup };
                         
@@ -2355,13 +2363,37 @@ function saveSystem() {
             console.log("☁️ Salvamento blindado 100% concluído!");
         }).catch((error) => {
             console.error("❌ Erro grave na transação. Caiu no modo de sobrescrita:", error);
-            // Se cair aqui de novo, saberemos graças ao console.error
+            // Limpa marcas antes do fallback para não salvar "__EXCLUIDO__" no banco
+            dadosLocais.forEach(al => {
+                if (al.diary) {
+                    Object.keys(al.diary).forEach(k => {
+                        if (al.diary[k] === "__EXCLUIDO__" || al.diary[k] === null) {
+                            delete al.diary[k];
+                        }
+                    });
+                }
+            });
             docRef.set({ masterDataTurma: dadosLocais }, { merge: true });
         });
     }
+
+    // 2. Limpa marcas temporárias da memória e salva no computador local
+    if (typeof masterData !== 'undefined' && currentClassContext && masterData[currentClassContext]) {
+        masterData[currentClassContext].forEach(std => {
+            if (std.diary) {
+                Object.keys(std.diary).forEach(k => {
+                    if (std.diary[k] === "__EXCLUIDO__" || std.diary[k] === null) {
+                        delete std.diary[k];
+                    }
+                });
+            }
+        });
+    }
+
+    localStorage.setItem('gp_v9_data', JSON.stringify(masterData));
+    localStorage.setItem('gp_v9_media', JSON.stringify(mediaConfig));
+    localStorage.setItem('gp_v9_config', JSON.stringify(config));
 }
-
-
 
 
 
@@ -14164,46 +14196,76 @@ window.excluirExcecao = function(chave) {
 
 
 
-// =========================================================
-// FUNÇÃO PARA APAGAR O REGISTRO DO DIA (DEIXAR EM BRANCO)
-// =========================================================
+// =====================================================================
+// FUNÇÃO PARA APAGAR A CHAMADA DE UM DIA (LIMPA DIÁRIO, BOLETIM E BANCO)
+// =====================================================================
 window.limparChamadaDia = function() {
-    const dataSelecionada = document.getElementById('date-attend').value;
-    const dataBR = dataSelecionada.split('-').reverse().join('/');
+    const dateInput = document.getElementById('date-attend');
     
-    if(!confirm(`⚠️ ATENÇÃO!\n\nTem certeza que deseja APAGAR COMPLETAMENTE a chamada do dia ${dataBR}?\n\nA coluna ficará 'em branco' na planilha e não contará falta nem presença.`)) {
+    // 1. Verifica se tem uma data selecionada
+    if (!dateInput || !dateInput.value) { 
+        alert("Selecione uma data para apagar a chamada!"); 
+        return; 
+    }
+
+    const d = dateInput.value;
+    const objData = d.split('-');
+    const dataFormatada = (objData.length === 3) ? (objData[2] + '/' + objData[1] + '/' + objData[0]) : d; 
+
+    // 2. Confirmação por segurança
+    if (!confirm(`⚠️ ATENÇÃO!\n\nTem certeza que deseja APAGAR COMPLETAMENTE a chamada do dia ${dataFormatada}?\n\nA coluna ficará 'em branco' no Diário e removerá as faltas do Boletim.`)) {
         return;
     }
 
-    if(!masterData[currentClassContext]) return;
-
+    const alunos = (typeof masterData !== 'undefined' && typeof currentClassContext !== 'undefined' && masterData[currentClassContext]) ? masterData[currentClassContext] : [];
     let alterouAlgo = false;
 
-    masterData[currentClassContext].forEach(std => {
-        // AQUI ESTÁ O SEGREDO: Se a data existir, deletamos ela por inteiro!
-        if(std.diary && std.diary[dataSelecionada]) {
-             delete std.diary[dataSelecionada];
-             alterouAlgo = true;
+    // 3. Marca o dia como excluído para o saveSystem() removê-lo também no Firestore
+    alunos.forEach(std => {
+        if (std.diary && std.diary[d] !== undefined) {
+            std.diary[d] = "__EXCLUIDO__";
+            alterouAlgo = true;
         }
     });
 
-    if(alterouAlgo) {
-        saveSystem(); // Salva a deleção na hora
-        
-        // Desmarca as caixinhas visualmente e deixa elas mais transparentes (efeito fantasma)
-        document.querySelectorAll('.inp-att-chk').forEach(chk => {
-            chk.checked = false;
-            chk.style.opacity = '0.3';
-        });
-        document.querySelectorAll('.inp-att-j').forEach(sel => sel.value = '');
+    // 4. Salva a exclusão definitiva na nuvem e limpa a marcação no localStorage
+    if (typeof saveSystem === 'function') {
+        saveSystem();
+    }
 
-        alert(`✅ Sucesso! O dia ${dataBR} foi TOTALMENTE apagado.\n\n⚠️ ATENÇÃO: NÃO CLIQUE em "Salvar Chamada" agora, senão o sistema registrará todos como presentes novamente. Apenas troque a data ou vá para outra tela!`);
+    // 4.1. Garante a remoção na memória local caso saveSystem não exista
+    alunos.forEach(std => {
+        if (std.diary && std.diary[d] === "__EXCLUIDO__") {
+            delete std.diary[d];
+        }
+    });
+
+    // 5. Atualiza o visual da tela de Chamada (efeito fantasma para indicar "em branco")
+    document.querySelectorAll('.inp-att-chk').forEach(chk => {
+        chk.checked = false;
+        chk.style.opacity = '0.3';
+    });
+    
+    document.querySelectorAll('.inp-att-j').forEach(sel => {
+        sel.value = '';
+    });
+
+    // 6. Atualiza imediatamente as telas de Boletim, Diário e Preliminar
+    if (typeof renderGrades === 'function') renderGrades();
+    if (typeof renderPrelim === 'function') renderPrelim();
+    if (typeof renderDiary === 'function') renderDiary();
+
+    // 7. Registra no Log
+    try {
+        if (typeof registrarLog === 'function') {
+            registrarLog("CHAMADA APAGADA", `Apagou a chamada da turma ${currentClassContext} no dia ${dataFormatada}.`);
+        }
+    } catch(e) {}
+
+    if (alterouAlgo) {
+        alert(`✅ Chamada do dia ${dataFormatada} apagada definitivamente!\n\n⚠️ NÃO CLIQUE em "Salvar Chamada" agora, senão o sistema gravará todos como presentes novamente.`);
     } else {
-        document.querySelectorAll('.inp-att-chk').forEach(chk => {
-            chk.checked = false;
-            chk.style.opacity = '0.3';
-        });
-        alert(`✅ O dia ${dataBR} já estava em branco no sistema.\n\n⚠️ Lembre-se: NÃO CLIQUE em "Salvar Chamada" para manter em branco.`);
+        alert(`✅ O dia ${dataFormatada} já estava em branco no sistema.`);
     }
 };
 
@@ -14351,7 +14413,7 @@ function saveAttend() {
 
 
 // =====================================================================
-// FUNÇÃO PARA APAGAR A CHAMADA DE UM DIA (LIMPA DIÁRIO E BOLETIM)
+// FUNÇÃO PARA APAGAR A CHAMADA DE UM DIA (LIMPA DIÁRIO, BOLETIM E BANCO)
 // =====================================================================
 window.limparChamadaDia = function() {
     const dateInput = document.getElementById('date-attend');
@@ -14367,51 +14429,201 @@ window.limparChamadaDia = function() {
     const dataFormatada = (objData.length === 3) ? (objData[2] + '/' + objData[1] + '/' + objData[0]) : d; 
 
     // 2. Confirmação por segurança
-    if (!confirm("⚠️ ATENÇÃO!\n\nVocê tem certeza que deseja APAGAR a chamada do dia " + dataFormatada + "?\nIsso vai remover as faltas do Boletim e limpar o Diário nessa data!")) {
+    if (!confirm(`⚠️ ATENÇÃO!\n\nTem certeza que deseja APAGAR COMPLETAMENTE a chamada do dia ${dataFormatada}?\n\nA coluna ficará 'em branco' no Diário e removerá as faltas do Boletim.`)) {
         return;
     }
 
     const alunos = (typeof masterData !== 'undefined' && typeof currentClassContext !== 'undefined' && masterData[currentClassContext]) ? masterData[currentClassContext] : [];
-    
-    // 3. A MÁGICA: Vai em cada aluno e deleta o registro daquele dia!
+    let alterouAlgo = false;
+
+    // 3. Remove o registro da memória E força null para o Firebase apagar no banco
     alunos.forEach(std => {
-        if (std.diary && std.diary[d]) {
-            delete std.diary[d]; // Isso arranca a falta do boletim e do diário!
+        if (std.diary && std.diary[d] !== undefined) {
+            // Marca como null primeiro caso o saveSystem use merge/update no Firebase
+            std.diary[d] = null; 
+            delete std.diary[d];
+            alterouAlgo = true;
         }
     });
 
-    // 4. Salva a exclusão no sistema
-    saveSystem();
+    // 4. Salva a exclusão definitiva no sistema / banco de dados
+    if (typeof saveSystem === 'function') {
+        saveSystem();
+    }
 
-    // 5. Limpa a tela visualmente (Data, Matérias e Alunos)
-    const chks = document.querySelectorAll('.inp-att-chk');
-    chks.forEach(c => c.checked = false);
+    // 5. Atualiza o visual da tela de Chamada (efeito fantasma para indicar "em branco")
+    document.querySelectorAll('.inp-att-chk').forEach(chk => {
+        chk.checked = false;
+        chk.style.opacity = '0.3';
+    });
     
-    const justs = document.querySelectorAll('.inp-att-j');
-    justs.forEach(j => j.value = "");
-    
-    dateInput.value = ""; // Limpa a data
-    
-    const chksMat = document.querySelectorAll('.chk-materia');
-    chksMat.forEach(c => c.checked = false);
+    document.querySelectorAll('.inp-att-j').forEach(sel => {
+        sel.value = '';
+    });
 
-    // 6. Atualiza as telas de Boletim e Diário
+    // 6. Atualiza imediatamente as telas de Boletim, Diário e Preliminar
     if (typeof renderGrades === 'function') renderGrades();
     if (typeof renderPrelim === 'function') renderPrelim();
+    if (typeof renderDiary === 'function') renderDiary();
 
-    alert("✅ Chamada do dia " + dataFormatada + " apagada com sucesso do Diário e do Boletim!");
+    // 7. Registra no Log
+    try {
+        if (typeof registrarLog === 'function') {
+            registrarLog("CHAMADA APAGADA", `Apagou a chamada da turma ${currentClassContext} no dia ${dataFormatada}.`);
+        }
+    } catch(e) {}
+
+    if (alterouAlgo) {
+        alert(`✅ Chamada do dia ${dataFormatada} apagada definitivamente!\n\n⚠️ NÃO CLIQUE em "Salvar Chamada" agora, senão o sistema gravará todos como presentes novamente.`);
+    } else {
+        alert(`✅ O dia ${dataFormatada} já estava em branco no sistema.`);
+    }
 };
 
 
+// =====================================================================
+// FUNÇÃO DE SALVAR CHAMADA COM SINCRONIA PERFEITA FALTAS <-> DIÁRIO
+// =====================================================================
+function saveAttend() {
+    const dateInput = document.getElementById('date-attend');
+    if (!dateInput || !dateInput.value) { 
+        alert("Selecione uma data!"); 
+        return; 
+    }
+    
+    const d = dateInput.value;
+    const objData = d.split('-');
+    const dataFormatada = (objData.length === 3) ? (objData[2] + '/' + objData[1] + '/' + objData[0]) : d;
 
-// Função do Botão "Presentes" (Alterna marcando/desmarcando todos)
+    const chksMat = document.querySelectorAll('.chk-materia:checked');
+    if (chksMat.length === 0) {
+        alert('Por favor, selecione ao menos uma matéria!');
+        return;
+    }
+
+    let materiasSelecionadas = [];
+    let nomesParaExibicao = [];
+    let temIngles = false;
+    let temEdFisica = false;
+
+    chksMat.forEach(chk => {
+        let v = chk.value.toLowerCase().trim();
+        let nomeLabel = chk.parentNode ? chk.parentNode.textContent.trim() : "";
+        
+        let ehIngles = (v === 'ingles' || v === 'inglês');
+        let ehEdFisica = (v === 'edfisica' || v === 'ed_fisica' || v === 'educação física' || v === 'ed. fisica' || v === 'educacao fisica');
+
+        if (v !== "todas") {
+            if (ehIngles) {
+                temIngles = true;
+                materiasSelecionadas.push("ingles");
+            } else if (ehEdFisica) {
+                temEdFisica = true;
+                materiasSelecionadas.push("edfisica");
+            } else {
+                materiasSelecionadas.push(v);
+            }
+            nomesParaExibicao.push(nomeLabel || v);
+        }
+    });
+
+    let textoMaterias = nomesParaExibicao.length > 0 ? nomesParaExibicao.join(', ') : "TODAS AS MATÉRIAS";
+
+    let msgConfirmacao = "";
+    if (temIngles || temEdFisica) {
+        let especialidades = [];
+        if (temIngles) especialidades.push("INGLÊS");
+        if (temEdFisica) especialidades.push("ED. FÍSICA");
+        msgConfirmacao = "⚠️ ATENÇÃO: MATÉRIAS DE ESPECIALISTAS!\n\nVocê incluiu as disciplinas de " + especialidades.join(" e ") + ".\nPara não haver conflito com o registro dos professores especialistas, confirme com atenção.\n\nVocê REALMENTE deseja salvar a chamada de:\n👉 " + textoMaterias + "\n\nPara o dia " + dataFormatada + "?";
+    } else {
+        msgConfirmacao = "Confirma o salvamento da chamada de:\n👉 " + textoMaterias + "\n\nPara o dia " + dataFormatada + "?";
+    }
+
+    if (!confirm(msgConfirmacao)) return; 
+
+    let chamadaJaExiste = false;
+    const alunos = (typeof masterData !== 'undefined' && typeof currentClassContext !== 'undefined' && masterData[currentClassContext]) ? masterData[currentClassContext] : [];
+    
+    // Verifica se já existia registro válido (ignora null)
+    if (alunos.length > 0 && alunos[0].diary && alunos[0].diary[d]) {
+        materiasSelecionadas.forEach(mat => {
+            const nomeCampoBanco = (mat === "ingles") ? "faltasingles" : (mat === "edfisica" ? "faltasedfisica" : "faltas_" + mat);
+            if (alunos[0].diary[d][nomeCampoBanco] !== undefined) chamadaJaExiste = true;
+        });
+    }
+
+    if (chamadaJaExiste) {
+        if (!confirm("⚠️ ATENÇÃO!\n\nJá existe uma chamada registrada para o dia " + dataFormatada + " nas matérias selecionadas.\n\nVocê deseja SOBRESCREVER os dados anteriores?")) {
+            return;
+        }
+    }
+
+    const chks = document.querySelectorAll('.inp-att-chk');
+    const justs = document.querySelectorAll('.inp-att-j');
+
+    alunos.forEach((std, i) => {
+        if (!std.diary) std.diary = {};
+        if (!std.diary[d]) std.diary[d] = { faltas: 0, just: '' };
+
+        // Restaura a opacidade normal ao salvar
+        chks[i].style.opacity = '1';
+
+        let isPresent = chks[i].checked;
+        let justVal = justs[i].value;
+
+        std.diary[d].faltas = isPresent ? 0 : 1;
+
+        const todosChksMat = document.querySelectorAll('.chk-materia');
+        todosChksMat.forEach(chk => {
+            let v = chk.value.toLowerCase().trim();
+            if (v !== "todas") {
+                let ehIngles = (v === 'ingles' || v === 'inglês');
+                let ehEdFisica = (v === 'edfisica' || v === 'ed_fisica' || v === 'educação física' || v === 'ed. fisica' || v === 'educacao fisica');
+                
+                const nomeCampoBanco = ehIngles ? "faltasingles" : (ehEdFisica ? "faltasedfisica" : "faltas_" + v);
+                
+                if (chk.checked) {
+                    std.diary[d][nomeCampoBanco] = isPresent ? 0 : 1;
+                } else {
+                    if (std.diary[d][nomeCampoBanco] === undefined) {
+                        std.diary[d][nomeCampoBanco] = 0;
+                    }
+                }
+            }
+        });
+
+        std.diary[d].just = justVal;
+    });
+
+    // Salva Tudo no Firebase/Local
+    saveSystem();
+
+    try {
+        if (typeof registrarLog === 'function') {
+            registrarLog("CHAMADA REALIZADA", `Registrou presença da turma ${currentClassContext} no dia ${dataFormatada} (${textoMaterias}).`);
+        }
+    } catch(e) {}
+
+    alert("✅ Chamada salva e sincronizada perfeitamente com o Diário e Boletim!");
+    
+    if (typeof renderGrades === 'function') renderGrades();
+    if (typeof renderPrelim === 'function') renderPrelim();
+    if (typeof renderDiary === 'function') renderDiary();
+}
+
+
+// =====================================================================
+// FUNÇÕES AUXILIARES
+// =====================================================================
 window.markAllPresent = function() {
     const chks = document.querySelectorAll('.inp-att-chk');
     const todosMarcados = Array.from(chks).every(c => c.checked);
-    chks.forEach(c => c.checked = !todosMarcados);
+    chks.forEach(c => {
+        c.checked = !todosMarcados;
+        c.style.opacity = '1';
+    });
 };
 
-// Função do Ícone 🔗 (Botão de atalho para atestados da coordenação)
 window.cliqueBotaoJustificativa = function(idx, dataString) {
     if (typeof DRIVE_LINKS !== 'undefined' && DRIVE_LINKS.atestadosAlunos) {
         window.open(DRIVE_LINKS.atestadosAlunos, '_blank');
@@ -14419,7 +14631,6 @@ window.cliqueBotaoJustificativa = function(idx, dataString) {
         alert("A pasta de atestados ainda não foi vinculada.");
     }
 };
-
 
 
 
